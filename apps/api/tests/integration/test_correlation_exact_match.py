@@ -163,3 +163,48 @@ async def test_unrelated_content_with_no_exact_match_still_gets_filtered(
             )
 
     assert result == []
+
+
+async def test_a_ticket_key_does_not_match_a_longer_key_that_contains_it(
+    db: AsyncSession, test_user: User
+) -> None:
+    """`ENG-1` must not match `ENG-12`, `ENG-123` or `XENG-1` (the old
+    `ILIKE '%ENG-1%'` substring match did) — but must still match the real
+    key, in either case, wherever it appears as its own token."""
+
+    def _msg(external_id: str, text: str) -> NormalizedItem:
+        return NormalizedItem(
+            source="slack",
+            source_type="message",
+            external_id=external_id,
+            title=text,
+            body=text,
+            url=f"https://acme.slack.com/archives/C1/{external_id}",
+            author="alice",
+            occurred_at=datetime(2026, 1, 1, tzinfo=UTC),
+        )
+
+    await ingestion_service.upsert_items(
+        db,
+        test_user.id,
+        [
+            _msg("longer", "blocked on ENG-12 and ENG-123"),
+            _msg("prefixed", "see XENG-1 for context"),
+            _msg("real", "any update on ENG-1?"),
+            _msg("punctuated", "(ENG-1), thanks"),
+            _msg("lowercase", "eng-1 is done"),
+        ],
+    )
+
+    async def _fake_embed(texts: list[str]) -> list[list[float]]:
+        return [_QUERY_VECTOR for _ in texts]
+
+    with patch.object(indexing_service, "embed_texts", new=_fake_embed):
+        result = await correlation_service.find_related(
+            db, test_user.id, "ENG-1", sources=["slack"], limit=10
+        )
+
+    urls = {r.url.rsplit("/", 1)[-1] for r in result}
+    assert {"real", "punctuated", "lowercase"} <= urls
+    assert "longer" not in urls
+    assert "prefixed" not in urls

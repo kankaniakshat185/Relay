@@ -49,9 +49,9 @@ async def find_files_for_query(
 
     matches: list[FileMatch] = []
     for item in hits:
-        repo_full_name = item.extra.get("repo")
+        repo_full_name = item.repo
         if not repo_full_name or "/" not in repo_full_name:
-            # Every GitHub-sourced item is normalized with `extra.repo`
+            # Every GitHub-sourced item is normalized with `repo`
             # set (see `connectors/github/normalize.py`) — this only
             # guards against a malformed/legacy row, not an expected path.
             continue

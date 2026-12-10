@@ -108,7 +108,7 @@ async def _find_exact_ticket_key_matches(
     source_types: list[str] | None,
     limit: int,
 ) -> list[RelatedItem]:
-    """A literal substring match on the ticket key — bypasses
+    """A literal, whole-token match on the ticket key — bypasses
     `_MIN_RELEVANCE_SCORE` (and `search()`'s hybrid scoring entirely)
     because an exact mention is the single strongest relevance signal
     available; it shouldn't be at the mercy of a blended score that could,
@@ -117,12 +117,14 @@ async def _find_exact_ticket_key_matches(
     Also catches items that haven't been embedded yet (`search()` requires
     `embedding IS NOT NULL`) — a fresh mention shouldn't be invisible just
     because indexing hasn't caught up to it."""
+    # Postgres `\y` is a word boundary: `ENG-1` must not match inside
+    # `ENG-12` / `ENG-123` (a plain `ILIKE '%ENG-1%'` did), nor `XENG-1`.
+    # Case-insensitive (`~*`) to keep the old `ILIKE` behaviour.
+    token = rf"\y{re.escape(ticket_key)}\y"
     filters = [
         IngestedItem.user_id == user_id,
         IngestedItem.source.in_(sources),
-        or_(
-            IngestedItem.title.ilike(f"%{ticket_key}%"), IngestedItem.body.ilike(f"%{ticket_key}%")
-        ),
+        or_(IngestedItem.title.op("~*")(token), IngestedItem.body.op("~*")(token)),
     ]
     if source_types:
         filters.append(IngestedItem.source_type.in_(source_types))
@@ -157,7 +159,7 @@ async def find_related(
     When `query` is itself exactly a ticket key (not free text like a PR
     title, and not the longer title+body query `find_similar_jira_issues`
     builds — `fullmatch`, not `search`, is deliberate here), exact
-    substring matches are unioned in ahead of the threshold-filtered
+    whole-token matches are unioned in ahead of the threshold-filtered
     semantic results, guaranteed, capped at `limit` — see
     `_find_exact_ticket_key_matches`."""
     if not query:
@@ -200,7 +202,7 @@ async def find_similar_jira_issues(
         select(IngestedItem).where(
             IngestedItem.user_id == user_id,
             IngestedItem.source == "jira",
-            IngestedItem.extra["key"].astext == ticket_key,
+            IngestedItem.ticket_key == ticket_key,
         )
     )
     if ticket is None:
@@ -228,7 +230,7 @@ async def find_review_comments_for_pr(
     db: AsyncSession, user_id: uuid.UUID, owner: str, repo: str, pr_number: int
 ) -> list[ReviewItem]:
     """Review commentary (top-level verdicts + inline comments) on one
-    PR, oldest first. A direct `extra->>'pr_number'` filter, not a
+    PR, oldest first. A direct `pr_number` column filter, not a
     semantic search — unlike the Jira/Slack correlation above, a review
     genuinely belongs to exactly one PR, a real FK-like relationship, not
     something to guess at via similarity."""
@@ -238,8 +240,8 @@ async def find_review_comments_for_pr(
             IngestedItem.user_id == user_id,
             IngestedItem.source == "github",
             IngestedItem.source_type == "review_comment",
-            IngestedItem.extra["repo"].astext == f"{owner}/{repo}",
-            IngestedItem.extra["pr_number"].astext == str(pr_number),
+            IngestedItem.repo == f"{owner}/{repo}",
+            IngestedItem.pr_number == pr_number,
         )
         .order_by(IngestedItem.occurred_at.asc())
     )

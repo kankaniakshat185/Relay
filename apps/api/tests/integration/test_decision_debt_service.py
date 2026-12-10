@@ -33,7 +33,8 @@ def _pr(number: int, ticket_key: str, author: str | None = "octocat") -> Normali
         url=f"https://github.com/acme/widgets/pull/{number}",
         author=author,
         occurred_at=datetime(2026, 1, 1, tzinfo=UTC),
-        extra={"repo": _REPO, "state": "open", "number": number},
+        repo=_REPO,
+        extra={"state": "open", "number": number},
     )
 
 
@@ -60,7 +61,8 @@ def _decision_doc(external_id: str, ticket_key: str) -> NormalizedItem:
         url=f"https://github.com/acme/widgets/blob/HEAD/docs/adr/{external_id}.md",
         author="octocat",
         occurred_at=datetime(2026, 1, 1, tzinfo=UTC),
-        extra={"repo": _REPO, "path": f"docs/adr/{external_id}.md"},
+        repo=_REPO,
+        extra={"path": f"docs/adr/{external_id}.md"},
     )
 
 
@@ -74,7 +76,8 @@ def _commit(external_id: str, author: str, occurred_at: datetime) -> NormalizedI
         url=f"https://github.com/acme/widgets/commit/{external_id}",
         author=author,
         occurred_at=occurred_at,
-        extra={"repo": _REPO, "sha": external_id},
+        repo=_REPO,
+        extra={"sha": external_id},
     )
 
 
@@ -148,7 +151,8 @@ async def test_prs_are_scoped_to_the_requested_repo(db: AsyncSession, test_user:
         url="https://github.com/acme/other-repo/pull/1",
         author="octocat",
         occurred_at=datetime(2026, 1, 1, tzinfo=UTC),
-        extra={"repo": "acme/other-repo", "state": "open", "number": 1},
+        repo="acme/other-repo",
+        extra={"state": "open", "number": 1},
     )
     await ingestion_service.upsert_items(db, test_user.id, [matching, other_repo_pr])
 
