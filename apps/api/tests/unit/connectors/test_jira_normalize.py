@@ -35,7 +35,8 @@ def test_normalizes_an_issue_with_adf_description() -> None:
     assert item.body == "Fails intermittently on  CI only."
     assert item.url == "https://acme.atlassian.net/browse/REL-1"
     assert item.author == "Priya Patel"
-    assert item.extra == {"key": "REL-1", "status": "In Progress", "issue_type": "Bug"}
+    assert item.ticket_key == "REL-1"
+    assert item.extra == {"status": "In Progress", "issue_type": "Bug"}
 
 
 def test_handles_missing_description_and_assignee() -> None:

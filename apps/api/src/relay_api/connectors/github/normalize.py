@@ -18,7 +18,8 @@ def normalize_pull_request(pr: dict[str, Any], repo_full_name: str) -> Normalize
         url=pr["html_url"],
         author=(pr.get("user") or {}).get("login"),
         occurred_at=datetime.fromisoformat(pr["updated_at"].replace("Z", "+00:00")),
-        extra={"repo": repo_full_name, "state": pr["state"], "number": pr["number"]},
+        repo=repo_full_name,
+        extra={"state": pr["state"], "number": pr["number"]},
     )
 
 
@@ -28,7 +29,7 @@ def normalize_review(
     """One top-level review verdict on a PR. Returns `None` for a review
     with no body — a bare "Approve" click with no comment has nothing
     worth indexing, and would otherwise show up as an empty-excerpt entry
-    everywhere `find_review_comments_for_pr` is used. `extra.pr_number` is
+    everywhere `find_review_comments_for_pr` is used. `pr_number` is
     the join key `engine.correlation.find_review_comments_for_pr` filters
     on directly, not something searched for semantically."""
     body = review.get("body") or ""
@@ -47,12 +48,9 @@ def normalize_review(
         url=review["html_url"],
         author=(review.get("user") or {}).get("login"),
         occurred_at=datetime.fromisoformat(review["submitted_at"].replace("Z", "+00:00")),
-        extra={
-            "repo": repo_full_name,
-            "pr_number": pr_number,
-            "kind": "review",
-            "state": review["state"],
-        },
+        repo=repo_full_name,
+        pr_number=pr_number,
+        extra={"kind": "review", "state": review["state"]},
     )
 
 
@@ -71,12 +69,9 @@ def normalize_review_comment(
         url=comment["html_url"],
         author=(comment.get("user") or {}).get("login"),
         occurred_at=datetime.fromisoformat(comment["created_at"].replace("Z", "+00:00")),
-        extra={
-            "repo": repo_full_name,
-            "pr_number": pr_number,
-            "kind": "comment",
-            "path": path,
-        },
+        repo=repo_full_name,
+        pr_number=pr_number,
+        extra={"kind": "comment", "path": path},
     )
 
 
@@ -116,7 +111,8 @@ def normalize_decision_doc(
         url=html_url,
         author=author,
         occurred_at=occurred_at,
-        extra={"repo": repo_full_name, "path": path},
+        repo=repo_full_name,
+        extra={"path": path},
     )
 
 
@@ -140,5 +136,6 @@ def normalize_commit(commit: dict[str, Any], repo_full_name: str) -> NormalizedI
         url=commit["html_url"],
         author=github_user.get("login") or git_author.get("name"),
         occurred_at=datetime.fromisoformat(git_author["date"].replace("Z", "+00:00")),
-        extra={"repo": repo_full_name, "sha": commit["sha"][:7]},
+        repo=repo_full_name,
+        extra={"sha": commit["sha"][:7]},
     )

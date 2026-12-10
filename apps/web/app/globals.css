@@ -146,7 +146,7 @@ a {
 ::view-transition-old(.page-crossfade),
 ::view-transition-new(.page-crossfade) {
   animation-duration: 0ms;
-  animation-timing-function: ease-out;
+  animation-timing-function: linear;
 }
 
 @media (prefers-reduced-motion: reduce) {

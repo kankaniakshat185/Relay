@@ -46,3 +46,5 @@ pnpm-debug.log*
 celerybeat-schedule*
 
 relay-autodesk-architecture-plan.md
+plan-v2.md
+relay-amazon-sde-quickref.md

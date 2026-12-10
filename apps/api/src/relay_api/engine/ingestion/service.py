@@ -42,6 +42,9 @@ async def upsert_items(
                 author=item.author,
                 occurred_at=item.occurred_at,
                 extra=item.extra,
+                ticket_key=item.ticket_key,
+                repo=item.repo,
+                pr_number=item.pr_number,
             )
             .on_conflict_do_update(
                 constraint="uq_ingested_item_identity",
@@ -52,6 +55,9 @@ async def upsert_items(
                     "author": item.author,
                     "occurred_at": item.occurred_at,
                     "extra": item.extra,
+                    "ticket_key": item.ticket_key,
+                    "repo": item.repo,
+                    "pr_number": item.pr_number,
                     # Clear stale derived data so indexing knows to redo it.
                     "embedding": None,
                     "search_vector": None,

@@ -33,7 +33,8 @@ def _pr(number: int, ticket_key: str) -> NormalizedItem:
         url=f"https://github.com/acme/widgets/pull/{number}",
         author="octocat",
         occurred_at=datetime(2026, 1, 1, tzinfo=UTC),
-        extra={"repo": "acme/widgets", "state": "open", "number": number},
+        repo="acme/widgets",
+        extra={"state": "open", "number": number},
     )
 
 

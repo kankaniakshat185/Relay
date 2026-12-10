@@ -41,7 +41,7 @@ async def _count_decision_docs(db: AsyncSession, user_id: uuid.UUID, repo_full_n
             IngestedItem.user_id == user_id,
             IngestedItem.source == "github",
             IngestedItem.source_type == "decision_doc",
-            IngestedItem.extra["repo"].astext == repo_full_name,
+            IngestedItem.repo == repo_full_name,
         )
     )
     return count or 0
@@ -87,7 +87,7 @@ async def scan(
             IngestedItem.user_id == user.id,
             IngestedItem.source == "github",
             IngestedItem.source_type == "pull_request",
-            IngestedItem.extra["repo"].astext == repo_full_name,
+            IngestedItem.repo == repo_full_name,
         )
     )
     prs = list(result.scalars().all())

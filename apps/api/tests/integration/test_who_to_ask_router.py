@@ -230,7 +230,7 @@ async def test_rank_finds_similar_past_jira_issues(
         url="https://acme.atlassian.net/browse/REL-42",
         author="alice",
         occurred_at=datetime(2026, 1, 1, tzinfo=UTC),
-        extra={"key": "REL-42"},
+        ticket_key="REL-42",
     )
     past_ticket = NormalizedItem(
         source="jira",
@@ -241,7 +241,7 @@ async def test_rank_finds_similar_past_jira_issues(
         url="https://acme.atlassian.net/browse/REL-7",
         author="bob",
         occurred_at=datetime(2025, 6, 1, tzinfo=UTC),
-        extra={"key": "REL-7"},
+        ticket_key="REL-7",
     )
     await ingestion_service.upsert_items(db, test_user.id, [current_ticket, past_ticket])
     to_index = await ingestion_service.get_items_needing_indexing(db, test_user.id)
@@ -294,7 +294,8 @@ async def test_search_resolves_a_real_ingested_pull_request_to_its_changed_files
         url="https://github.com/acme/widgets/pull/7",
         author="octocat",
         occurred_at=datetime(2026, 1, 1, tzinfo=UTC),
-        extra={"repo": "acme/widgets", "state": "open", "number": 7},
+        repo="acme/widgets",
+        extra={"state": "open", "number": 7},
     )
     await ingestion_service.upsert_items(db, test_user.id, [pr_item])
     to_index = await ingestion_service.get_items_needing_indexing(db, test_user.id)
@@ -411,7 +412,9 @@ async def test_rank_surfaces_a_review_only_contributor(
         url="https://github.com/acme/widgets/pull/7#pullrequestreview-1",
         author="dave",
         occurred_at=datetime(2026, 1, 1, tzinfo=UTC),
-        extra={"repo": "acme/widgets", "pr_number": 7, "kind": "review", "state": "APPROVED"},
+        repo="acme/widgets",
+        pr_number=7,
+        extra={"kind": "review", "state": "APPROVED"},
     )
     # No indexing step — `find_review_comments_for_pr` is a direct
     # `extra->>'pr_number'` filter, not a search, so it doesn't need an
