@@ -152,7 +152,7 @@ async def test_trace_finds_similar_past_jira_issues(
         url="https://acme.atlassian.net/browse/REL-42",
         author="alice",
         occurred_at=datetime(2026, 1, 1, tzinfo=UTC),
-        extra={"key": "REL-42"},
+        ticket_key="REL-42",
     )
     past_ticket = NormalizedItem(
         source="jira",
@@ -163,7 +163,7 @@ async def test_trace_finds_similar_past_jira_issues(
         url="https://acme.atlassian.net/browse/REL-7",
         author="bob",
         occurred_at=datetime(2025, 6, 1, tzinfo=UTC),
-        extra={"key": "REL-7"},
+        ticket_key="REL-7",
     )
     await ingestion_service.upsert_items(db, test_user.id, [current_ticket, past_ticket])
     to_index = await ingestion_service.get_items_needing_indexing(db, test_user.id)
@@ -299,7 +299,8 @@ async def test_search_resolves_a_real_ingested_commit_to_its_changed_files(
         url="https://github.com/acme/widgets/commit/abc123fullsha",
         author="octocat",
         occurred_at=datetime(2026, 1, 1, tzinfo=UTC),
-        extra={"repo": "acme/widgets", "sha": "abc123f"},
+        repo="acme/widgets",
+        extra={"sha": "abc123f"},
     )
     await ingestion_service.upsert_items(db, test_user.id, [commit_item])
     to_index = await ingestion_service.get_items_needing_indexing(db, test_user.id)
@@ -344,12 +345,9 @@ async def test_trace_surfaces_real_review_comments_and_the_unresolved_flag(
         url="https://github.com/acme/widgets/pull/7#pullrequestreview-1",
         author="dave",
         occurred_at=datetime(2026, 1, 1, tzinfo=UTC),
-        extra={
-            "repo": "acme/widgets",
-            "pr_number": 7,
-            "kind": "review",
-            "state": "CHANGES_REQUESTED",
-        },
+        repo="acme/widgets",
+        pr_number=7,
+        extra={"kind": "review", "state": "CHANGES_REQUESTED"},
     )
     await ingestion_service.upsert_items(db, test_user.id, [changes_requested])
 

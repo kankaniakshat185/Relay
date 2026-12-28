@@ -8,7 +8,7 @@ in a single query, not a join across two tables.
 
 Column ownership, for when this file gets touched:
   - `engine/ingestion` writes: source, source_type, external_id, title,
-    body, url, author, occurred_at, extra.
+    body, url, author, occurred_at, extra, ticket_key, repo, pr_number.
   - `engine/indexing` writes (async, after ingestion): embedding, search_vector.
 """
 
@@ -17,7 +17,17 @@ from datetime import datetime
 from typing import Any
 
 from pgvector.sqlalchemy import Vector
-from sqlalchemy import DateTime, ForeignKey, Index, String, Text, UniqueConstraint, func
+from sqlalchemy import (
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    func,
+    text,
+)
 from sqlalchemy.dialects.postgresql import JSONB, TSVECTOR
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.orm import Mapped, mapped_column
@@ -34,6 +44,19 @@ class IngestedItem(Base):
             "user_id", "source", "source_type", "external_id", name="uq_ingested_item_identity"
         ),
         Index("ix_ingested_items_search_vector", "search_vector", postgresql_using="gin"),
+        Index(
+            "ix_ingested_items_user_ticket_key",
+            "user_id",
+            "ticket_key",
+            postgresql_where=text("ticket_key IS NOT NULL"),
+        ),
+        Index(
+            "ix_ingested_items_user_repo_pr",
+            "user_id",
+            "repo",
+            "pr_number",
+            postgresql_where=text("repo IS NOT NULL"),
+        ),
         Index(
             "ix_ingested_items_embedding",
             "embedding",
@@ -60,6 +83,15 @@ class IngestedItem(Base):
     author: Mapped[str | None] = mapped_column(String(255), default=None)
     occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
     extra: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+
+    # --- queried-on fields promoted out of `extra` (ADR 0029's named cleanup).
+    # Nullable: only the sources/types they apply to populate them. ---
+    ticket_key: Mapped[str | None] = mapped_column(String(64), default=None)
+    """Jira issues only — the issue's own key."""
+    repo: Mapped[str | None] = mapped_column(String(255), default=None)
+    """`"owner/name"`, GitHub-sourced items only."""
+    pr_number: Mapped[int | None] = mapped_column(Integer, default=None)
+    """`review_comment` items only — the PR they belong to."""
 
     # --- engine/indexing-owned, nullable until indexed (Phase 1 async step) ---
     embedding: Mapped[list[float] | None] = mapped_column(

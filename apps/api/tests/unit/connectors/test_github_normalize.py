@@ -30,7 +30,8 @@ def test_normalizes_a_pull_request() -> None:
     assert item.author == "octocat"
     assert item.url == "https://github.com/acme/widgets/pull/7"
     assert item.occurred_at == datetime(2026, 1, 15, 10, 30, 0, tzinfo=UTC)
-    assert item.extra == {"repo": "acme/widgets", "state": "open", "number": 7}
+    assert item.repo == "acme/widgets"
+    assert item.extra == {"state": "open", "number": 7}
 
 
 def test_handles_missing_body_and_missing_user() -> None:
@@ -72,7 +73,8 @@ def test_normalizes_a_commit() -> None:
     assert item.author == "octocat"
     assert item.url == "https://github.com/acme/widgets/commit/abc1234"
     assert item.occurred_at == datetime(2026, 1, 15, 10, 30, 0, tzinfo=UTC)
-    assert item.extra == {"repo": "acme/widgets", "sha": "abc1234"}
+    assert item.repo == "acme/widgets"
+    assert item.extra == {"sha": "abc1234"}
 
 
 def test_commit_falls_back_to_git_author_name_when_unlinked_to_a_github_account() -> None:
@@ -146,12 +148,9 @@ def test_normalizes_a_review_with_a_body() -> None:
     assert item.author == "octocat"
     assert item.url == "https://github.com/acme/widgets/pull/7#pullrequestreview-80"
     assert item.occurred_at == datetime(2026, 1, 15, 10, 30, 0, tzinfo=UTC)
-    assert item.extra == {
-        "repo": "acme/widgets",
-        "pr_number": 7,
-        "kind": "review",
-        "state": "APPROVED",
-    }
+    assert item.repo == "acme/widgets"
+    assert item.pr_number == 7
+    assert item.extra == {"kind": "review", "state": "APPROVED"}
 
 
 def test_review_with_an_empty_body_is_skipped() -> None:
@@ -203,12 +202,9 @@ def test_normalizes_a_review_comment() -> None:
     assert item.body == "Nit: rename this variable."
     assert item.author == "octocat"
     assert item.occurred_at == datetime(2026, 1, 15, 9, 0, 0, tzinfo=UTC)
-    assert item.extra == {
-        "repo": "acme/widgets",
-        "pr_number": 7,
-        "kind": "comment",
-        "path": "src/x.py",
-    }
+    assert item.repo == "acme/widgets"
+    assert item.pr_number == 7
+    assert item.extra == {"kind": "comment", "path": "src/x.py"}
 
 
 def test_review_and_review_comment_external_ids_never_collide() -> None:
@@ -253,7 +249,8 @@ def test_normalizes_a_decision_doc_using_its_own_h1_as_title() -> None:
     assert item.source_type == "decision_doc"
     assert item.title == "ADR 0001: Use Postgres"
     assert item.author == "octocat"
-    assert item.extra == {"repo": "acme/widgets", "path": "docs/adr/0001-use-postgres.md"}
+    assert item.repo == "acme/widgets"
+    assert item.extra == {"path": "docs/adr/0001-use-postgres.md"}
 
 
 def test_decision_doc_falls_back_to_the_filename_when_theres_no_h1() -> None:
