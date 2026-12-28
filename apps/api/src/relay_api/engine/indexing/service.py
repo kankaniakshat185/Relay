@@ -1,15 +1,19 @@
 """Indexing (embed + tsvector) and hybrid search over `ingested_items`.
 
-Phase 1 scope only: this combines keyword and vector scores with a fixed
-weighting. Comparing *strategies* for combining/ranking them is explicitly
-`engine/ranking`'s job (Phase 2, differential-tested — see plan.md §6 and
-ADR 0005) — this module's search is deliberately simple so Phase 2 has a
-real baseline to differential-test against, not because it's unfinished.
+`search` runs two independent, index-accelerated retrievals (keyword →
+GIN, vector → HNSW) and fuses their *ranks* with Reciprocal Rank Fusion.
+The original single-expression blended-score query is kept as
+`search_blended`, the baseline `search` is differential-tested against:
+`EXPLAIN ANALYZE` showed that blend (`0.4*ts_rank + 0.6*cosine_sim` in one
+`ORDER BY`) can't be served by either index, so it scanned every one of the
+user's rows. See plan-v2.md Phase 2.2.
 """
 
 import uuid
+from typing import Any
 
-from sqlalchemy import func, select, update
+from sqlalchemy import ColumnElement, Select, func, select, update
+from sqlalchemy import text as sql_text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from relay_api.engine.indexing.embeddings import embed_texts
@@ -17,6 +21,17 @@ from relay_api.engine.ingestion.models import IngestedItem
 
 _KEYWORD_WEIGHT = 0.4
 _VECTOR_WEIGHT = 0.6
+
+_RRF_K = 60
+"""Reciprocal Rank Fusion's damping constant (`1 / (k + rank)`). 60 is the
+value from the original RRF paper and the de-facto default; it keeps a
+rank-1 hit from dwarfing a rank-5 hit in the other branch. Not tuned on
+this project's data yet — that's what the Phase 2 eval harness is for."""
+
+_CANDIDATES_PER_BRANCH = 50
+"""Over-fetch per branch (the final `limit` is usually ≤ 10): fusion and the
+optional `min_score` filter both need more candidates than the caller
+asked for, or a result that's mid-ranked in both branches is lost."""
 
 _INDEX_CHUNK_SIZE = 50
 """Embed and commit in chunks, not the whole call's `items` at once —
@@ -62,6 +77,45 @@ async def index_items(db: AsyncSession, items: list[IngestedItem]) -> None:
         await db.commit()
 
 
+def _keyword_candidates_stmt(
+    filters: list[ColumnElement[bool]], ts_query: ColumnElement[Any], limit: int
+) -> Select[tuple[uuid.UUID]]:
+    """Keyword branch: a plain `@@` match ordered by `ts_rank` — the shape
+    the GIN index on `search_vector` can serve."""
+    return (
+        select(IngestedItem.id)
+        .where(*filters, IngestedItem.search_vector.op("@@")(ts_query))
+        .order_by(func.ts_rank(IngestedItem.search_vector, ts_query).desc())
+        .limit(limit)
+    )
+
+
+def _vector_candidates_stmt(
+    filters: list[ColumnElement[bool]], query_embedding: list[float], limit: int
+) -> Select[tuple[uuid.UUID]]:
+    """Vector branch: a bare `ORDER BY embedding <=> q LIMIT n` — the shape
+    the HNSW index can serve. Must stay a pure distance ordering; wrapping
+    the distance in arithmetic is exactly what disabled the index before."""
+    return (
+        select(IngestedItem.id)
+        .where(*filters)
+        .order_by(IngestedItem.embedding.cosine_distance(query_embedding))
+        .limit(limit)
+    )
+
+
+def _rrf_fuse(*ranked_id_lists: list[uuid.UUID]) -> dict[uuid.UUID, float]:
+    """Reciprocal Rank Fusion: `score(d) = Σ 1 / (k + rank_i(d))` over every
+    list `d` appears in (rank starting at 1). Fuses *positions*, never raw
+    scores — keyword `ts_rank` and cosine similarity aren't on comparable
+    scales, which is exactly why blending them in SQL was fragile."""
+    scores: dict[uuid.UUID, float] = {}
+    for ids in ranked_id_lists:
+        for rank, item_id in enumerate(ids, start=1):
+            scores[item_id] = scores.get(item_id, 0.0) + 1.0 / (_RRF_K + rank)
+    return scores
+
+
 async def search(
     db: AsyncSession,
     user_id: uuid.UUID,
@@ -72,7 +126,113 @@ async def search(
     source_types: list[str] | None = None,
     min_score: float | None = None,
 ) -> list[IngestedItem]:
-    """Hybrid keyword + vector search, scoped to one user's ingested items.
+    """Hybrid keyword + vector search, scoped to one user's ingested items,
+    fused with Reciprocal Rank Fusion.
+
+    Two independent candidate queries, each able to use its own index:
+      - keyword: `search_vector @@ query ORDER BY ts_rank LIMIT N` (GIN)
+      - vector:  `ORDER BY embedding <=> q LIMIT N` (HNSW)
+    Their rankings are fused with RRF and the top `limit` returned in fused
+    order. Results are always ones that appeared in at least one branch's
+    top-N, so a caller never gets a row neither signal ranked highly.
+
+    `sources` filters the `source` column (github/slack/jira/notes);
+    `source_types` filters `source_type` (pull_request/commit/message/...)
+    — independent filters, both optional, combined with AND when both are
+    given. Added for `features/decision_debt` (ADR 0027), which needs to
+    search *within* `source="github"` for specifically `source_type=
+    "decision_doc"` — `sources` alone can't express that, since every
+    other GitHub source_type would match it too.
+
+    `min_score`, if set, drops candidates whose *blended* score
+    (`0.4*ts_rank + 0.6*cosine_similarity`, the same absolute scale
+    `engine.correlation._MIN_RELEVANCE_SCORE` was calibrated against) is
+    below it — RRF scores are rank-based (~0.01-0.03) and can't carry an
+    absolute "is this actually relevant" threshold, so the threshold is
+    still applied to the blended score, just only over the candidate set.
+    Left unset by default (and by `features/context_search`, its original
+    caller) — raw retrieval mode is explicitly "show what's retrieved,
+    as-is" (ADR 0008). `engine.correlation` sets it: a caller that
+    presents a result as "here's what's *related*" is asserting something
+    raw retrieval never did, and with a small ingested corpus (found live
+    with only 4 Slack messages total) "top N by score" can mean "the only
+    N that exist," not "N genuinely related items.\""""
+    query_embedding = (await embed_texts([query]))[0]
+    ts_query = func.plainto_tsquery("english", query)
+    candidate_limit = max(_CANDIDATES_PER_BRANCH, limit * 3)
+
+    filters = [IngestedItem.user_id == user_id, IngestedItem.embedding.is_not(None)]
+    if sources:
+        filters.append(IngestedItem.source.in_(sources))
+    if source_types:
+        filters.append(IngestedItem.source_type.in_(source_types))
+
+    await _enable_hnsw_iterative_scan(db)
+
+    keyword_ids = list(
+        (await db.execute(_keyword_candidates_stmt(filters, ts_query, candidate_limit)))
+        .scalars()
+        .all()
+    )
+    vector_ids = list(
+        (await db.execute(_vector_candidates_stmt(filters, query_embedding, candidate_limit)))
+        .scalars()
+        .all()
+    )
+
+    fused = _rrf_fuse(keyword_ids, vector_ids)
+    if not fused:
+        return []
+
+    # Blended score is computed only over the (<= 2*candidate_limit) fused
+    # candidates, by primary key — cheap, and only used for `min_score`.
+    keyword_rank = func.ts_rank(IngestedItem.search_vector, ts_query)
+    vector_similarity = 1 - IngestedItem.embedding.cosine_distance(query_embedding)
+    blended = (_KEYWORD_WEIGHT * keyword_rank) + (_VECTOR_WEIGHT * vector_similarity)
+
+    rows = (
+        await db.execute(
+            select(IngestedItem, blended.label("blended")).where(IngestedItem.id.in_(fused))
+        )
+    ).all()
+
+    ranked = sorted(rows, key=lambda row: fused[row[0].id], reverse=True)
+    if min_score is not None:
+        ranked = [row for row in ranked if row[1] >= min_score]
+    return [row[0] for row in ranked[:limit]]
+
+
+async def _enable_hnsw_iterative_scan(db: AsyncSession) -> None:
+    """HNSW applies the `WHERE` filters *after* its graph scan, so with a
+    selective filter (one user's rows among many) a plain scan can return
+    fewer than N rows — even none. pgvector >= 0.8 can keep scanning until
+    enough rows pass the filter (`hnsw.iterative_scan`). Best-effort: older
+    pgvector doesn't know the setting, and that must degrade to the plain
+    scan rather than fail the search (hence the savepoint)."""
+    try:
+        async with db.begin_nested():
+            await db.execute(sql_text("SET LOCAL hnsw.iterative_scan = relaxed_order"))
+    except Exception:  # noqa: BLE001 - any failure here just means "not supported"
+        return
+
+
+async def search_blended(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    query: str,
+    *,
+    limit: int = 10,
+    sources: list[str] | None = None,
+    source_types: list[str] | None = None,
+    min_score: float | None = None,
+) -> list[IngestedItem]:
+    """**Baseline, not used by any feature.** The original single-SQL blended
+    score (`0.4*ts_rank + 0.6*cosine_similarity` in one `ORDER BY`), kept so
+    `search` can be differential-tested against it and as a fallback. It
+    can't use the GIN or HNSW index (the arithmetic blend defeats both), so
+    it evaluates every one of the user's rows.
+
+    Hybrid keyword + vector search, scoped to one user's ingested items.
 
     `sources` filters the `source` column (github/slack/jira/notes);
     `source_types` filters `source_type` (pull_request/commit/message/...)

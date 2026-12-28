@@ -38,6 +38,16 @@ class NormalizedItem:
     author: str | None
     occurred_at: datetime
     extra: dict[str, Any] = field(default_factory=dict)
-    """Small bag of source-specific display fields (repo name, channel name, etc.) —
+    """Small bag of source-specific display fields (channel name, state, etc.) —
     never queried on, just carried through for the UI. Anything that needs to be
     queried on belongs as a first-class column, not in here."""
+    ticket_key: str | None = None
+    """A Jira issue's own key (`REL-42`) — set only on Jira issues. First-class
+    because `engine.correlation.find_similar_jira_issues` looks issues up by it."""
+    repo: str | None = None
+    """`"owner/name"` for any GitHub-sourced item (PR, commit, review comment,
+    decision doc). First-class because review-comment lookup and Decision Debt
+    both filter on it."""
+    pr_number: int | None = None
+    """Which PR a `review_comment` belongs to — the join key
+    `engine.correlation.find_review_comments_for_pr` filters on."""

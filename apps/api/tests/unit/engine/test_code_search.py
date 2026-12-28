@@ -23,7 +23,8 @@ def _commit_item(repo: str, sha: str, title: str) -> IngestedItem:
         url=f"https://github.com/{repo}/commit/{sha}",
         author="octocat",
         occurred_at=datetime(2026, 1, 1, tzinfo=UTC),
-        extra={"repo": repo, "sha": sha[:7]},
+        repo=repo,
+        extra={"sha": sha[:7]},
     )
 
 
@@ -37,7 +38,8 @@ def _pr_item(repo: str, number: int, title: str) -> IngestedItem:
         url=f"https://github.com/{repo}/pull/{number}",
         author="octocat",
         occurred_at=datetime(2026, 1, 1, tzinfo=UTC),
-        extra={"repo": repo, "state": "open", "number": number},
+        repo=repo,
+        extra={"state": "open", "number": number},
     )
 
 

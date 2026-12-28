@@ -96,7 +96,7 @@ async def test_review_and_comment_items_carry_the_matching_pr_number() -> None:
 
     review_comment_items = [i for i in items if i.source_type == "review_comment"]
     assert len(review_comment_items) == 2
-    assert all(i.extra["pr_number"] == 1 for i in review_comment_items)
+    assert all(i.pr_number == 1 for i in review_comment_items)
 
 
 async def test_empty_body_reviews_are_dropped_from_ingested_items() -> None:

@@ -43,8 +43,8 @@ def normalize_issue(issue: dict[str, Any], site_url: str) -> NormalizedItem:
         url=f"{site_url}/browse/{issue['key']}",
         author=assignee.get("displayName"),
         occurred_at=occurred_at,
+        ticket_key=issue["key"],
         extra={
-            "key": issue["key"],
             "status": status.get("name"),
             "issue_type": issue_type.get("name"),
         },

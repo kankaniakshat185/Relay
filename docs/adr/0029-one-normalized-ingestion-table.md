@@ -71,16 +71,11 @@ without a shared scale.
 **Costs, stated honestly:**
 - **`extra` is untyped.** The database can't enforce what's in it. Anything
   that needs to be queried should be a real column, and the normalization
-  contract says so. In practice this rule is not fully held:
-  - Correlation matches Jira issues by `extra["key"]`
-    (`engine/correlation/service.py`, `find_similar_jira_issues`).
-  - Review-comment lookup filters on `extra.pr_number`
-    (`connectors/github/normalize.py` documents this, and `find_review_comments_for_pr`
-    relies on it).
-  
-  These work because the values are stable, but they're exactly the queries the
-  contract says should move to real columns. Promoting `key` and `pr_number` to
-  first-class, indexed columns is the cleanup this ADR points to.
+  contract says so. This rule used to be broken in three places (Jira ticket
+  key, review-comment PR number, and repo, all read out of `extra`). They are
+  now first-class, indexed columns (`ticket_key`, `pr_number`, `repo`),
+  populated by the normalizers through `NormalizedItem` and backfilled by
+  migration `a91f3c7d2e10`. `extra` stays for display-only fields.
 - **The table grows with every source.** At this scale that's fine. At large
   scale, a single table is a single point of contention for writes and vacuum.
   Partitioning by `user_id` or `source` would be the first step.

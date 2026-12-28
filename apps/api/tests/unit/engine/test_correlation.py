@@ -221,7 +221,7 @@ def _jira_item(external_id: str, key: str, title: str, body: str) -> IngestedIte
         url=f"https://acme.atlassian.net/browse/{key}",
         author="alice",
         occurred_at=datetime(2026, 1, 1, tzinfo=UTC),
-        extra={"key": key},
+        ticket_key=key,
     )
 
 
@@ -294,7 +294,9 @@ async def test_find_review_comments_for_pr_shapes_items_oldest_first() -> None:
         url="https://github.com/acme/widgets/pull/7#pullrequestreview-1",
         author="reviewer",
         occurred_at=datetime(2026, 1, 15, tzinfo=UTC),
-        extra={"repo": "acme/widgets", "pr_number": 7, "kind": "review", "state": "APPROVED"},
+        repo="acme/widgets",
+        pr_number=7,
+        extra={"kind": "review", "state": "APPROVED"},
     )
     scalars_result = MagicMock()
     scalars_result.all.return_value = [item]
